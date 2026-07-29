@@ -1,0 +1,278 @@
+# =============================================================================
+# MGB-IPH / MGB-SED parameters per Hydro-sedimentological Response Unit (HRUsed)
+#
+# 12 HRUs = 3 soil-texture classes x 4 land-cover groups, exactly the
+# discretisation of Rossoni & Fan (2023) used in the paper.
+#
+# Parameter meanings (Collischonn et al. 2007; Pontes et al. 2017):
+#   wm      [mm]      maximum soil-water storage of the root zone
+#   b       [-]       shape exponent of the variable-contributing-area curve
+#   kbas    [mm/day]  baseflow drainage rate at saturation
+#   kint    [mm/day]  subsurface (interflow) drainage rate at saturation
+#   xl      [-]       Brooks-Corey pore-size index (interflow non-linearity)
+#   cap     [mm/day]  maximum capillary rise from groundwater back to the soil
+#   wc      [-]       fraction of wm below which drainage stops
+#   albedo  [-]       surface albedo
+#   lai     [m2/m2]   leaf area index
+#   z0      [m]       surface roughness length for the aerodynamic resistance
+#   rs      [s/m]     minimum canopy surface resistance (Penman-Monteith)
+#   c_musle [-]       MUSLE cover-and-management factor (from the paper)
+#
+# The values below are physically plausible priors for tropical Andean /
+# Caribbean-lowland conditions. They are the STARTING POINT for calibration --
+# scripts/05_calibrate_hydrology.py rewrites this file into
+# config/hru_params_magdalena.calibrated.yaml.
+# =============================================================================
+
+meta:
+  basin: magdalena
+  n_hru: 12
+  texture_classes: [sandy, medium, clayey]
+  cover_groups: [forest_wetland, grassland, cropland_urban_bare, water]
+
+# Which parameters the calibrator is allowed to move, and within what bounds.
+calibration_bounds:
+  wm:   [50.0, 1500.0]
+  b:    [0.01, 1.50]
+  kbas: [0.05, 8.0]
+  kint: [0.50, 60.0]
+  xl:   [0.30, 0.90]
+  cap:  [0.0, 5.0]
+  wc:   [0.02, 0.60]
+
+# Multipliers applied to every HRU at once (used for a fast global first pass
+# before per-HRU tuning; keeps the calibration well posed with few gauges).
+global_multipliers:
+  wm_mult:   [0.5, 2.0]
+  kbas_mult: [0.2, 5.0]
+  kint_mult: [0.2, 5.0]
+
+hrus:
+
+  # ---------------- sandy soils ----------------
+  - id: 1
+    name: sandy_forest_wetland
+    texture: sandy
+    cover: forest_wetland
+    wm: 900.0
+    b: 0.10
+    kbas: 3.0
+    kint: 25.0
+    xl: 0.67
+    cap: 0.0
+    wc: 0.10
+    albedo: 0.13
+    lai: 6.0
+    z0: 1.50
+    rs: 100.0
+    c_musle: 0.0001
+
+  - id: 2
+    name: sandy_grassland
+    texture: sandy
+    cover: grassland
+    wm: 500.0
+    b: 0.15
+    kbas: 2.5
+    kint: 20.0
+    xl: 0.67
+    cap: 0.5
+    wc: 0.10
+    albedo: 0.20
+    lai: 2.5
+    z0: 0.10
+    rs: 70.0
+    c_musle: 0.02
+
+  - id: 3
+    name: sandy_cropland_urban_bare
+    texture: sandy
+    cover: cropland_urban_bare
+    wm: 300.0
+    b: 0.25
+    kbas: 1.5
+    kint: 12.0
+    xl: 0.67
+    cap: 0.5
+    wc: 0.08
+    albedo: 0.22
+    lai: 1.5
+    z0: 0.05
+    rs: 60.0
+    c_musle: 0.10
+
+  - id: 4
+    name: sandy_water
+    texture: sandy
+    cover: water
+    wm: 10.0
+    b: 0.01
+    kbas: 0.0
+    kint: 0.0
+    xl: 0.67
+    cap: 0.0
+    wc: 0.0
+    albedo: 0.08
+    lai: 0.0
+    z0: 0.001
+    rs: 0.0
+    c_musle: 0.0
+
+  # ---------------- medium-textured soils ----------------
+  - id: 5
+    name: medium_forest_wetland
+    texture: medium
+    cover: forest_wetland
+    wm: 1100.0
+    b: 0.12
+    kbas: 1.8
+    kint: 15.0
+    xl: 0.60
+    cap: 0.0
+    wc: 0.12
+    albedo: 0.13
+    lai: 6.0
+    z0: 1.50
+    rs: 100.0
+    c_musle: 0.0001
+
+  - id: 6
+    name: medium_grassland
+    texture: medium
+    cover: grassland
+    wm: 650.0
+    b: 0.20
+    kbas: 1.4
+    kint: 11.0
+    xl: 0.60
+    cap: 0.8
+    wc: 0.12
+    albedo: 0.20
+    lai: 2.5
+    z0: 0.10
+    rs: 70.0
+    c_musle: 0.02
+
+  - id: 7
+    name: medium_cropland_urban_bare
+    texture: medium
+    cover: cropland_urban_bare
+    wm: 380.0
+    b: 0.35
+    kbas: 0.9
+    kint: 7.0
+    xl: 0.60
+    cap: 0.8
+    wc: 0.10
+    albedo: 0.22
+    lai: 1.5
+    z0: 0.05
+    rs: 60.0
+    c_musle: 0.10
+
+  - id: 8
+    name: medium_water
+    texture: medium
+    cover: water
+    wm: 10.0
+    b: 0.01
+    kbas: 0.0
+    kint: 0.0
+    xl: 0.60
+    cap: 0.0
+    wc: 0.0
+    albedo: 0.08
+    lai: 0.0
+    z0: 0.001
+    rs: 0.0
+    c_musle: 0.0
+
+  # ---------------- clayey soils ----------------
+  - id: 9
+    name: clayey_forest_wetland
+    texture: clayey
+    cover: forest_wetland
+    wm: 1300.0
+    b: 0.15
+    kbas: 0.8
+    kint: 8.0
+    xl: 0.45
+    cap: 0.0
+    wc: 0.15
+    albedo: 0.13
+    lai: 6.0
+    z0: 1.50
+    rs: 100.0
+    c_musle: 0.0001
+
+  - id: 10
+    name: clayey_grassland
+    texture: clayey
+    cover: grassland
+    wm: 800.0
+    b: 0.30
+    kbas: 0.6
+    kint: 6.0
+    xl: 0.45
+    cap: 1.0
+    wc: 0.15
+    albedo: 0.20
+    lai: 2.5
+    z0: 0.10
+    rs: 70.0
+    c_musle: 0.02
+
+  - id: 11
+    name: clayey_cropland_urban_bare
+    texture: clayey
+    cover: cropland_urban_bare
+    wm: 450.0
+    b: 0.50
+    kbas: 0.4
+    kint: 4.0
+    xl: 0.45
+    cap: 1.0
+    wc: 0.12
+    albedo: 0.22
+    lai: 1.5
+    z0: 0.05
+    rs: 60.0
+    c_musle: 0.10
+
+  - id: 12
+    name: clayey_water
+    texture: clayey
+    cover: water
+    wm: 10.0
+    b: 0.01
+    kbas: 0.0
+    kint: 0.0
+    xl: 0.45
+    cap: 0.0
+    wc: 0.0
+    albedo: 0.08
+    lai: 0.0
+    z0: 0.001
+    rs: 0.0
+    c_musle: 0.0
+
+# -----------------------------------------------------------------------------
+# Linear-reservoir residence times, per unit catchment (scaled by area/slope in
+# preprocess.terrain). These are the basin-wide reference values in days.
+# -----------------------------------------------------------------------------
+reservoirs:
+  cs: 12.0      # surface   (dimensionless multiplier on the Kirpich time)
+  ci: 90.0      # subsurface
+  cb: 2500.0    # groundwater residence time [hours]
+  qb_init_mm: 0.5   # initial baseflow per unit area
+
+# -----------------------------------------------------------------------------
+# Soil-texture -> representative particle fractions, used to split the MUSLE
+# yield into the clay and silt classes that are routed as suspended load.
+# (The remaining sand fraction is treated as bedload and is NOT routed here --
+#  the paper also excluded it for lack of calibration data.)
+# -----------------------------------------------------------------------------
+texture_fractions:
+  sandy:  { clay: 0.08, silt: 0.15, sand: 0.77 }
+  medium: { clay: 0.25, silt: 0.35, sand: 0.40 }
+  clayey: { clay: 0.50, silt: 0.32, sand: 0.18 }

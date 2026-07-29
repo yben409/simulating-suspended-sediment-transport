@@ -1,0 +1,4 @@
+event,event_label,kind,window_start,window_end,n_days,total_load_t,total_load_Mt,peak_qss_t_day,peak_qss_kt_day,peak_date,mean_qss_t_day,volume_hm3,ratio_to_largest
+dry_2016,Dry season 2016 (low transport reference),drought,2016-01-15,2016-03-15,61,1365539.0,1.365539,42305.77734375,42.30577850341797,2016-01-15,22385.884765625,0.6827695,0.025647144141059883
+storm_nov_2016,November 2016 storm (Cauca-focused),flood,2016-11-01,2016-12-15,45,49462180.0,49.46218,3299904.0,3299.904052734375,2016-11-23,1099159.5,24.73109,0.9289838371449292
+storm_apr_2017,"April 2017 storm (largest, Cauca-focused)",flood,2017-03-25,2017-05-20,57,53243316.0,53.243316,3502399.25,3502.399169921875,2017-04-28,934093.25,26.621658,1.0

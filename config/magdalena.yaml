@@ -1,0 +1,363 @@
+# =============================================================================
+# MGB-SED configuration -- Magdalena River basin (Colombia), 2016-2017
+#
+# Transfers the methodology of Fagundes et al. (2026), Int. Soil Water Conserv.
+# Res. 14, 100599 ("Simulating suspended sediment transport during the 2023-2024
+# floods in southern Brazil") from the Guaiba basin to the Magdalena basin.
+#
+# Every entry marked  # VERIFY  must be checked against the real IDEAM catalogue
+# before a production run. Run `python scripts/01_download_ideam.py --catalog`
+# to resolve station codes automatically.
+# =============================================================================
+
+project:
+  name: magdalena_2016_2017
+  crs_geographic: "EPSG:4326"
+  # Colombia Bogota / MAGNA-SIRGAS national origin -- metric, for areas & lengths
+  crs_projected: "EPSG:3116"
+  random_seed: 42
+
+# -----------------------------------------------------------------------------
+# Simulation period
+# -----------------------------------------------------------------------------
+# The paper simulated 2023-07 -> 2024-10 with a 6-month warm-up.
+# Here: 2016-01-01 -> 2017-12-31, warmed up through 2015.
+period:
+  # Extended from 2016-2017 to 2016-2019 on 2026-07-29. The reason is data, not
+  # scope creep: 2018 holds 8,743 suspended-sediment records across 31 stations,
+  # against 3,040 records across 10 stations for 2016-2017 combined. It is the
+  # best-observed year in the whole IDEAM archive we have, so including it nearly
+  # quadruples the observations available to constrain MUSLE.
+  #
+  # 2019 is included in the simulation window but currently has ZERO sediment
+  # observations, because the DHIME exports were requested through 2018-12-31.
+  # Whether 2019 data exists is unknown until a new export is pulled. Until then
+  # 2019 is simulated but unvalidated -- treat it as such.
+  # 2009-2018, chosen to bracket both ENSO extremes with observations:
+  #   2010-2012  La Nina  (the 2010-11 ola invernal, worst floods on record)
+  #   2015-2016  El Nino  (severe drought)
+  #   2018       neutral  (best-observed year: 31 sediment stations)
+  # 2019 is EXCLUDED: both the discharge and sediment archives end 2018-12-31,
+  # so it could be simulated but not validated.
+  # Warm-up starts 2008 because antecedent soil moisture controls saturation-excess
+  # runoff -- starting 2009 cold would understate the 2010-11 flood response.
+  warmup_start: "2008-01-01"      # states spun up, output discarded
+  start: "2009-01-01"
+  end: "2018-12-31"
+  dt_hydrology_s: 86400           # daily water balance (as in the paper)
+  dt_routing_s: 180               # 3 min inner step for the local-inertial solver
+  dt_sediment_s: 180              # sediment advection shares the routing step
+
+# Historical window used to fit/validate the model before the target period,
+# and to compute the "long-term average QSS" that events are compared against
+# (the paper used 1975-2015, mean 7.3 kt/day at the Guaiba entrance).
+calibration:
+  train_start: "1990-01-01"
+  train_end: "2010-12-31"
+  valid_start: "2011-01-01"
+  valid_end: "2015-12-31"
+  longterm_start: "1980-01-01"
+  longterm_end: "2015-12-31"
+  objective: "kge"                # kge | kge_log | nse | multi
+  # Weight peaks harder -- the paper's whole point is representing extremes.
+  peak_weight: 0.35
+  peak_quantile: 0.95
+
+# -----------------------------------------------------------------------------
+# Basin definition
+# -----------------------------------------------------------------------------
+basin:
+  # Outlet = Calamar, the classical gauge closing the Magdalena basin
+  # (~257,000 km2, mean Q ~7,200 m3/s, Restrepo & Kjerfve 2000).
+  # VERIFIED against the IDEAM catalogue (hp9r-jxuu) on 2026-07-26:
+  # code 0029037020 "CALAMAR", Limnimetrica, Activa, zona Bajo Magdalena.
+  outlet:
+    name: "Calamar"
+    lon: -74.9150
+    lat: 10.2433
+    ideam_code: "0029037020"
+    drainage_area_km2_ref: 257438
+  min_unit_catchment_area_km2: 100.0   # target unit-catchment size
+  stream_threshold_cells: 500          # flow-accum threshold for stream init
+
+# Sub-basins used for the event accounting tables (the paper's Table 3 analogue).
+# Magdalena analogue of Taquari-Antas / Jacui / Cai / Sinos / Gravatai.
+#
+# Keys mirror the IDEAM `zona_hidrografica` values so the station catalogue can be
+# joined straight onto them. The 14 IDEAM zones are collapsed to these 7; the
+# `ideam_zones` list records the mapping.
+subbasins:
+  - { key: upper_magdalena,  name: "Alto Magdalena",  ideam_zones: ["Alto Magdalena", "Saldaña"] }
+  - { key: middle_magdalena, name: "Medio Magdalena", ideam_zones: ["Medio Magdalena"] }
+  - { key: cauca,            name: "Cauca",           ideam_zones: ["Cauca", "Nechí"] }
+  - { key: sogamoso,         name: "Sogamoso",        ideam_zones: ["Sogamoso"] }
+  - { key: cesar,            name: "Cesar",           ideam_zones: ["Cesar"] }
+  - { key: san_jorge,        name: "San Jorge",       ideam_zones: ["San Jorge"] }
+  - { key: lower_magdalena,  name: "Bajo Magdalena",  ideam_zones: ["Bajo Magdalena", "Bajo Magdalena- Cauca -San Jorge"] }
+
+# -----------------------------------------------------------------------------
+# Gauging stations
+# -----------------------------------------------------------------------------
+# `role: calibration` stations play the role of Rio Pardo / Mucum / Barca do Cai /
+# Campo Bom in the paper; `role: validation` are additional checks.
+#
+# All codes below were VERIFIED against the IDEAM Catalogo Nacional de Estaciones
+# (dataset hp9r-jxuu) on 2026-07-26, matched by name, hydrographic zone and
+# coordinates. Codes are the zero-padded 10-digit form the API returns.
+#
+# IMPORTANT -- `has_ssc` is an ASPIRATION, not a fact. The IDEAM catalogue has no
+# "Sedimentos" category at all (0 of 6,923 Magdalena-Cauca stations), and no
+# suspended-sediment dataset is published on datos.gov.co. Which of these
+# stations actually holds SSC records can only be established from IDEAM's reply
+# to the formal request; update these flags then.
+#
+# Re-audit at any time with:  python scripts/01_survey_ideam.py --catalog
+stations:
+  # --- Magdalena main stem, upstream to downstream ---
+  # Puente Santander replaces Purificacion 1: the latter sits on the Chenche, a
+  # tributary, not on the Magdalena main stem. Verified: corriente = MAGDALENA.
+  - { code: "0021097070", name: "Puente Santander", river: magdalena, role: calibration, has_ssc: true,  lon: -75.3085, lat: 2.9426 }
+  - { code: "0023157030", name: "Barrancabermeja",  river: magdalena, role: validation,  has_ssc: false, lon: -73.8760, lat: 7.0602 }
+  - { code: "0023097030", name: "Puerto Berrio",    river: magdalena, role: calibration, has_ssc: true,  lon: -74.4012, lat: 6.4851 }
+  - { code: "0025027020", name: "El Banco",         river: magdalena, role: calibration, has_ssc: true,  lon: -73.9694, lat: 8.9925 }
+  # Magangue is EXCLUDED, not merely unused. Its catalogue `corriente` is
+  # "MAGDALENA (LOBA)" -- the Brazo de Loba, a distributary inside the braided
+  # Depresion Momposina. A D8 flow grid can only carry one thread per cell, so
+  # the braid collapses and the station's coordinate lands on the Cauca channel
+  # instead: it snapped to a reach of 59,561 km2 (the Cauca's basin) while
+  # sitting downstream of El Banco's 160,022 km2. No snap radius fixes this,
+  # because the arm the station is on does not exist in the model's topology.
+  # Validating here would compare the Magdalena against Cauca discharge.
+  - { code: "0025027680", name: "Magangue",         river: magdalena, role: excluded,    has_ssc: false, lon: -74.7416, lat: 9.2416,
+      exclude_reason: "on Brazo de Loba distributary; not representable in a single-thread D8 network" }
+  - { code: "0029037020", name: "Calamar",          river: magdalena, role: calibration, has_ssc: true,  lon: -74.9150, lat: 10.2433 }
+  # --- Cauca ---
+  - { code: "0026177030", name: "La Virginia",      river: cauca,     role: validation,  has_ssc: false, lon: -75.8827, lat: 4.8925 }
+  - { code: "0026247020", name: "La Coquera",       river: cauca,     role: calibration, has_ssc: true,  lon: -75.2000, lat: 7.9600 }
+
+  # ---------------------------------------------------------------------------
+  # Stations that ACTUALLY hold 2016-2017 suspended-sediment records.
+  #
+  # The main-stem list above was verified against the station catalogue, but that
+  # only confirms the gauges exist -- it says nothing about whether they measured
+  # sediment in the simulation window. Checking the downloaded DHIME records
+  # showed that of those main-stem stations only Puente Santander has 2016-2017
+  # SSC. Calibrating on that list alone would have fitted the whole basin to one
+  # gauge on the upper Magdalena.
+  #
+  # These 13 (Puente Santander included above) are every station in the
+  # downloaded DHIME set with data in 2016-2017. Only Pericongo, Puente Santander
+  # and Irra sit on a main stem; the rest are tributaries. That is a useful mix,
+  # because a tributary constrains local erosion and MUSLE directly, without
+  # floodplain routing and channel deposition confounding the signal. What it
+  # cannot do is constrain the lower basin -- none of them is downstream of
+  # El Banco, so Depresion Momposina deposition stays unvalidated.
+  # ---------------------------------------------------------------------------
+  # --- upper Magdalena main stem (Huila) ---
+  - { code: "0021027010", name: "Pericongo",        river: magdalena, role: calibration, has_ssc: true,  lon: -75.8519, lat: 2.0532 }
+  # --- Magdalena tributaries ---
+  - { code: "0021037010", name: "Puente Garces",    river: suaza,        role: calibration, has_ssc: true, lon: -75.7800, lat: 2.0300 }
+  - { code: "0021057060", name: "Paicol",           river: paez,         role: calibration, has_ssc: true, lon: -75.7600, lat: 2.4600 }
+  - { code: "0021087080", name: "Hacienda Venecia", river: yaguara,      role: calibration, has_ssc: true, lon: -75.5400, lat: 2.6400 }
+  - { code: "0021147030", name: "Carrasposo",       river: cabrera,      role: calibration, has_ssc: true, lon: -74.8669, lat: 3.3275 }
+  - { code: "0023087190", name: "La Garrucha",      river: samana_norte, role: calibration, has_ssc: true, lon: -74.9382, lat: 5.9984 }
+  - { code: "0023127020", name: "Puerto Araujo",    river: carare,       role: calibration, has_ssc: true, lon: -74.0858, lat: 6.5256 }
+  - { code: "0024017590", name: "Puente Nacional",  river: suarez,       role: calibration, has_ssc: true, lon: -73.6778, lat: 5.8728 }
+  - { code: "0024037360", name: "El Jordan",        river: chicamocha,   role: calibration, has_ssc: true, lon: -73.0967, lat: 6.7497 }
+  # --- Cauca system (Caldas) ---
+  - { code: "0026167070", name: "Irra",             river: cauca,        role: calibration, has_ssc: true, lon: -75.6642, lat: 5.2683 }
+  - { code: "0026147140", name: "Puente Negro",     river: risaralda,    role: calibration, has_ssc: true, lon: -75.8589, lat: 4.9879 }
+  - { code: "0026167060", name: "Paila La",         river: tapias,       role: calibration, has_ssc: true, lon: -75.6447, lat: 5.2321 }
+
+# -----------------------------------------------------------------------------
+# Extreme events to analyse (the analogue of Sep/23, Nov/23, May/24)
+# -----------------------------------------------------------------------------
+# 2016-2017 in the Magdalena is dominated by the 2015-16 El Nino drought
+# breaking into a wet 2017 with major mass-movement events.
+events:
+  - key: elnino_drought_2016
+    label: "El Nino low-flow (Jan-Mar 2016)"
+    start: "2016-01-01"
+    end: "2016-03-31"
+    kind: drought                 # included as the low-transport reference
+  - key: wet_nov_2016
+    label: "November-December 2016 floods"
+    start: "2016-11-01"
+    end: "2016-12-31"
+    kind: flood
+  - key: manizales_apr_2017
+    label: "April 2017 (Manizales debris flows, 19 Apr)"
+    start: "2017-03-25"
+    end: "2017-05-15"
+    kind: flood
+    mass_movement: true
+  - key: wet_nov_2017
+    label: "November 2017 high flows"
+    start: "2017-10-15"
+    end: "2017-12-15"
+    kind: flood
+
+# -----------------------------------------------------------------------------
+# Static input datasets
+# -----------------------------------------------------------------------------
+data:
+  dem:
+    source: merit_hydro           # merit_hydro | hydrosheds | srtm
+    resolution_arcsec: 3          # ~90 m, matching the paper's SRTM-90m setup
+    path: data/raw/dem
+  soil:
+    source: soilgrids             # ISRIC SoilGrids 250 m clay/silt/sand content
+    depths: ["0-5cm", "5-15cm", "15-30cm"]
+    path: data/raw/soil
+    # Paper's texture classes (IBGE 1:2.5M analogue)
+    texture_classes:
+      sandy:  { clay_min: 0.0,  clay_max: 15.0 }
+      medium: { clay_min: 15.0, clay_max: 35.0 }
+      clayey: { clay_min: 35.0, clay_max: 100.0 }
+  landcover:
+    source: esa_worldcover        # 10 m, 2020/2021 -> reclassified to 4 groups
+    path: data/raw/landcover
+    # MUSLE C factor per cover group (Branco 1998; Carvalho 2008;
+    # Farinasso et al. 2006; Silva et al. 2011 -- values used in the paper)
+    c_factor:
+      forest_wetland: 0.0001
+      grassland: 0.02
+      cropland_urban_bare: 0.10
+      water: 0.0
+  climate:
+    source: era5                  # CDS reanalysis-era5-single-levels
+    path: data/raw/era5
+    variables:
+      - total_precipitation
+      - 2m_temperature
+      - 2m_dewpoint_temperature
+      - surface_pressure
+      - 10m_u_component_of_wind
+      - 10m_v_component_of_wind
+      - surface_solar_radiation_downwards
+    # Bounding box for Colombia / Magdalena: N, W, S, E
+    area: [12.0, -78.0, 1.0, -71.0]
+  precipitation:
+    # Gauge precipitation is preferred (the paper interpolated 115-176 gauges by
+    # IDW); ERA5 or CHIRPS fill the gaps.
+    primary: ideam_gauges
+    fallback: chirps              # chirps | era5
+    idw_power: 2.0
+    idw_max_stations: 8
+    idw_max_distance_km: 150.0
+
+# -----------------------------------------------------------------------------
+# MUSLE sediment parameters (Eq. 1 of the paper)
+#   Sed = alpha * (Qsur * qpeak * A)^beta * K * C * P * LS2D
+# -----------------------------------------------------------------------------
+musle:
+  alpha: 11.8                     # Williams (1975) original
+  beta: 0.56                      # Williams (1975) original
+  p_factor: 1.0                   # conservation practices (Bagherzadeh 2014)
+  # Sediment classes routed as suspended load. Diameters from the paper.
+  classes:
+    clay: { diameter_mm: 0.001, density_kg_m3: 2650 }
+    silt: { diameter_mm: 0.016, density_kg_m3: 2650 }
+  # Time of concentration method for qpeak
+  tconc_method: kirpich           # kirpich | scs
+  alpha_tc: 0.5                   # fraction of daily rain falling in tconc
+
+  # ---- Erosion triggers (the paper's Table 1 mechanism) -------------------
+  # When daily precipitation AND the topographic factor both exceed a
+  # threshold, alpha is multiplied / beta is scaled. This is how the paper
+  # implicitly represents landslide-driven sediment pulses that MGB-SED does
+  # not model explicitly. Values below are STARTING GUESSES for the
+  # Magdalena -- they must be fitted by scripts/06_fit_triggers.py.
+  triggers:
+    enabled: true
+    rules:
+      - { subbasin: upper_magdalena,  p_mm: 80,  ls2d: 100000, alpha_mult: 5.0 }
+      - { subbasin: middle_magdalena, p_mm: 80,  ls2d: 100000, alpha_mult: 5.0 }
+      - { subbasin: cauca,            p_mm: 80,  ls2d: 100000, alpha_mult: 5.0 }
+      - { subbasin: cauca,            p_mm: 80,  ls2d: 300000, alpha_mult: 10.0 }
+      - { subbasin: sogamoso,         p_mm: 40,  ls2d: 40000,  beta_mult: 0.95 }
+      - { subbasin: sogamoso,         p_mm: 60,  ls2d: 85000,  beta_mult: 0.91 }
+      - { subbasin: sogamoso,         p_mm: 100, ls2d: 100000, beta_mult: 0.87 }
+
+  # Travel time multiplier for the 3-reservoir catchment->channel delivery
+  # (gamma of Fagundes et al. 2020)
+  gamma:
+    clay: 1.0
+    silt: 1.0
+
+# -----------------------------------------------------------------------------
+# Hydrology / hydrodynamics
+# -----------------------------------------------------------------------------
+hydrology:
+  # Defaults; per-HRU values live in config/hru_params_magdalena.yaml
+  n_reservoirs: 3
+  manning_default: 0.030
+  cfl: 0.5                        # local-inertial stability coefficient
+  theta_local_inertia: 0.7        # Bates et al. (2010) friction weighting
+  min_depth_m: 0.01               # dry-cell threshold
+  floodplain:
+    enabled: true
+    n_levels: 20                  # level-volume-area curve resolution
+    # Sediment is stored when settling outpaces the return flux to the channel
+    deposition_enabled: true
+    resuspension_enabled: false   # the paper allows no channel/floodplain re-entrainment
+    water_temperature_c: 25.0     # drives kinematic viscosity in Stokes' law
+
+# -----------------------------------------------------------------------------
+# Remote sensing SSC retrieval
+# -----------------------------------------------------------------------------
+# CAUTION for 2016-2017: Sentinel-2A alone (S2B only from Jul 2017) gives a
+# 10-day revisit, and the Magdalena is heavily clouded. Landsat-8 OLI is the
+# workhorse for this period; both are used and harmonised.
+remote_sensing:
+  sensors: ["landsat8_oli", "sentinel2_msi"]
+  stac_endpoint: "https://planetarycomputer.microsoft.com/api/stac/v1"
+  collections:
+    landsat8_oli: "landsat-c2-l2"
+    sentinel2_msi: "sentinel-2-l2a"
+  max_cloud_pct: 40
+  match_window_days: 3            # in-situ <-> overpass pairing (as in the paper)
+  gloria:
+    # Lehmann et al. (2023), Scientific Data 10:100
+    url: "https://www.pangaea.de/tab/PANGAEA.948492"
+    freshwater_only: true
+    ssc_min_mg_l: 0.1
+    ssc_max_mg_l: 2000.0
+  model:
+    kind: random_forest
+    n_estimators: 500
+    max_depth: null
+    min_samples_leaf: 2
+    test_size: 0.30
+    features: ["Rrs_bands", "red_green", "rededge_red", "ndci", "nir_red"]
+
+# -----------------------------------------------------------------------------
+# ML layer (the "engineering + train models" part of the task)
+# -----------------------------------------------------------------------------
+ml:
+  targets: ["ssc_mg_l", "qss_t_day"]
+  models: ["random_forest", "lightgbm", "mlp"]
+  # Time-blocked CV -- never random-split a hydrological time series.
+  cv:
+    kind: blocked_time_series
+    n_splits: 5
+    gap_days: 30
+  features:
+    lags_days: [1, 2, 3, 5, 7, 14, 30]
+    rolling_windows: [3, 7, 15, 30, 90]
+    include: ["precip", "q_sim", "q_obs", "antecedent_wetness", "season",
+              "hysteresis_index", "dq_dt", "upstream_qss", "ls2d_mean",
+              "landslide_proxy", "enso_index"]
+  hyperopt:
+    engine: optuna
+    n_trials: 100
+
+# -----------------------------------------------------------------------------
+# Outputs
+# -----------------------------------------------------------------------------
+output:
+  dir: outputs/runs
+  save_state_every_days: 365
+  variables: ["q_m3s", "h_m", "ssc_mg_l", "qss_t_day", "sed_deposited_t",
+              "flooded_area_km2", "musle_yield_t"]
+  netcdf_compression: 4

@@ -1,0 +1,75 @@
+# Conda environment for the MGB-SED Python reimplementation (Magdalena River, 2016-2017).
+#
+#   mamba env create -f environment.yml
+#   conda activate mgbsed
+#   pip install -e .
+#
+# NOTE: python is pinned to 3.11 because several geospatial wheels
+# (pysheds, richdem, whitebox) still lag behind 3.13/3.14.
+name: mgbsed
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+
+  # --- numerics / data ---
+  - numpy>=1.26
+  - scipy>=1.11
+  - pandas>=2.1
+  - xarray>=2024.1
+  - netcdf4
+  - h5netcdf
+  - zarr
+  - dask
+  - numba          # JIT for the routing / advection inner loops
+  - pyarrow
+  - tqdm
+  - pyyaml
+  - requests
+
+  # --- geospatial ---
+  - gdal
+  - rasterio
+  - rioxarray
+  - geopandas
+  - shapely>=2.0
+  - fiona
+  - pyproj
+  - pysheds        # flow direction / accumulation / catchment delineation
+  - richdem        # depression filling, slope
+  - whitebox       # stream network + Strahler order utilities
+  - geemap         # optional: Earth Engine access for Landsat/Sentinel
+  - earthengine-api
+
+  # --- machine learning ---
+  - scikit-learn>=1.4
+  - lightgbm
+  - xgboost
+  - optuna
+  - shap
+
+  # --- calibration ---
+  - spotpy         # SCE-UA / DREAM / MOCOM-style multi-objective calibration
+
+  # --- plotting ---
+  - matplotlib
+  - seaborn
+  - contextily
+  - folium
+
+  # --- dev ---
+  - pytest
+  - pytest-cov
+  - ruff
+  - black
+  - ipykernel
+  - jupyterlab
+
+  - pip
+  - pip:
+      - cdsapi              # ERA5 download (Copernicus Climate Data Store)
+      - hydroeval           # KGE / NSE reference implementations (cross-check)
+      - elevation           # SRTM tile fetcher
+      - pystac-client       # STAC search (Microsoft Planetary Computer)
+      - planetary-computer
+      - sodapy              # Socrata API -> datos.gov.co IDEAM datasets

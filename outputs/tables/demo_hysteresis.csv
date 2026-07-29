@@ -1,0 +1,4 @@
+event,event_label,station,pattern,interpretation,loop_area,first_half_area,second_half_area,ssc_peak_lag_days,n_points
+dry_2016,Dry season 2016 (low transport reference),CALAMAR,clockwise,"SSC peaks before Q -- near-channel supply, exhausted early",-0.06952199585711959,-0.028107580855100317,-0.0015003568344032323,0.0,61
+storm_nov_2016,November 2016 storm (Cauca-focused),CALAMAR,figure_eight,loop reverses mid-event -- interspersed tributary peaks,-0.22791498364415158,0.250710027211206,-0.07342977550595026,-12.0,45
+storm_apr_2017,"April 2017 storm (largest, Cauca-focused)",CALAMAR,clockwise,"SSC peaks before Q -- near-channel supply, exhausted early",-0.1469998979326563,-0.024095135523639517,-0.17919096537272564,-10.0,57

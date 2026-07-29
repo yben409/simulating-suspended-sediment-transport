@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mgbsed"
+version = "0.1.0"
+description = "Python reimplementation of the MGB-SED hydrologic-hydrodynamic-sediment model, applied to the Magdalena River basin (Colombia), 2016-2017"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Internship team", email = "Youssef@captus.ai" }]
+
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pandas>=2.1",
+    "xarray>=2024.1",
+    "pyyaml>=6.0",
+    "requests>=2.31",
+    "tqdm>=4.66",
+    "scikit-learn>=1.4",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+geo = ["rasterio", "rioxarray", "geopandas", "shapely>=2.0", "pyproj", "pysheds"]
+ml = ["lightgbm", "xgboost", "optuna", "shap"]
+rs = ["pystac-client", "planetary-computer", "earthengine-api"]
+dev = ["pytest", "pytest-cov", "ruff", "black"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "NPY"]
+ignore = ["E501"]
+
+[tool.black]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# Makes a bare `pytest` work without `pip install -e .` or setting PYTHONPATH.
+pythonpath = ["src"]
