@@ -275,8 +275,13 @@ class LocalInertialRouter:
         total_substeps = 0
 
         while elapsed < dt_total_s - 1e-9:
-            dt_used, n_sub = self.adaptive_dt(state.depth_m, dt_target_s)
-            total_substeps += n_sub
+            dt_used, _ = self.adaptive_dt(state.depth_m, dt_target_s)
+            # Count the step actually TAKEN. The earlier code added n_sub -- the
+            # number of steps adaptive_dt says would be needed -- on every
+            # iteration of this loop, so the reported count grew roughly
+            # quadratically and a run doing ~2,800 real steps/day reported
+            # 14,437. That sent us hunting a phantom performance problem.
+            total_substeps += 1
             dt = min(dt_used, dt_total_s - elapsed)
 
             q = self.step(state, lateral_inflow_m3s, dt)

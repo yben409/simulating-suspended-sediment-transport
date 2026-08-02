@@ -86,7 +86,12 @@ def score_discharge(result, obs: pd.DataFrame, station_reach: dict[str, int],
 
     if not rows:
         return -np.inf, pd.DataFrame()
-    return float(np.average(scores, weights=weights)), pd.DataFrame(rows)
+    table = pd.DataFrame(rows)
+    # Report both. The weighted mean is the objective, but a single unmatchable
+    # large gauge can dominate it while most of the network fits well, so the
+    # unweighted median is carried alongside as the honest summary of typical fit.
+    table.attrs["median_kge_log"] = float(np.median(scores))
+    return float(np.average(scores, weights=weights)), table
 
 
 def main() -> None:
@@ -166,9 +171,12 @@ def main() -> None:
         history.append({**mult, "score": s, "seconds": time.time() - t0})
 
         tag = "  (defaults)" if i == 0 else ""
-        logger.info("[%2d/%d] KGE_log %+.3f  wm %.2f b %.2f kbas %.2f kint %.2f  %.0fs%s",
-                    i + 1, args.n_samples, s, mult["wm_mult"], mult["b_mult"],
-                    mult["kbas_mult"], mult["kint_mult"], time.time() - t0, tag)
+        med = table.attrs.get("median_kge_log", float("nan")) if len(table) else float("nan")
+        logger.info("[%2d/%d] KGE_log %+.3f (median %+.3f, %d gauges)  "
+                    "wm %.2f b %.2f kbas %.2f kint %.2f  %.0fs%s",
+                    i + 1, args.n_samples, s, med, len(table), mult["wm_mult"],
+                    mult["b_mult"], mult["kbas_mult"], mult["kint_mult"],
+                    time.time() - t0, tag)
         if s > best["score"]:
             best = {"score": s, **mult, "table": table}
 

@@ -303,7 +303,7 @@ hydrology:
   # Defaults; per-HRU values live in config/hru_params_magdalena.yaml
   n_reservoirs: 3
   manning_default: 0.030
-  cfl: 0.5                        # local-inertial stability coefficient
+  cfl: 0.7                        # local-inertial stability coefficient
   theta_local_inertia: 0.7        # Bates et al. (2010) friction weighting
   min_depth_m: 0.01               # dry-cell threshold
   floodplain:

@@ -47,8 +47,26 @@ ACCUMULATED = ("tp", "ssrd")
 # rainfall from gauges
 # ---------------------------------------------------------------------------
 
-def load_gauge_precip(daily_csv: Path, inventory_csv: Path, start, end):
-    """(wide daily frame [date x station], station lon, lat) for gauges with coords."""
+def load_gauge_precip(daily_csv: Path, inventory_csv: Path, start, end,
+                      min_density: float = 0.8):
+    """(wide daily frame [date x station], station lon, lat) for USABLE gauges.
+
+    ``min_density`` drops gauges that report on fewer than that fraction of days,
+    and it is not a tidiness filter -- it removes a bias large enough to break the
+    water balance. Mean rainfall in these records scales inversely with reporting
+    density:
+
+        reports >90% of days   ->  4.5 mm/day,  63% of days are zero
+        reports 50-90%         ->  6.9 mm/day,  32% zero
+        reports <50%           -> 13.0 mm/day,  24% zero
+
+    A 2.9x spread in rainfall as a function of how often the observer wrote
+    something down is not geography. The sparse records are multi-day
+    accumulations logged on one date, or they omit dry days entirely -- their
+    near-absent zeros give it away. Averaging them in raises basin rainfall to
+    2,420 mm/yr against a published ~2,050, which forced actual ET (1,659 mm/yr)
+    above potential ET (1,239) and inflated simulated discharge at Calamar by 1.7x.
+    """
     inv = pd.read_csv(inventory_csv)
     inv["code"] = inv.code.astype(str).str.zfill(10)
     inv = inv.dropna(subset=["lon", "lat"]).set_index("code")
@@ -64,8 +82,25 @@ def load_gauge_precip(daily_csv: Path, inventory_csv: Path, start, end):
         d = d[known]
 
     wide = d.pivot_table(index="date", columns="code", values="precip_mm", aggfunc="mean")
+    n_days = len(pd.date_range(start, end, freq="D"))
+    density = wide.notna().sum() / n_days
+    keep = density[density >= min_density].index
+    dropped = wide.columns.difference(keep)
+    if len(dropped):
+        logger.info(
+            "dropped %d of %d gauges reporting <%.0f%% of days "
+            "(their mean %.1f mm/day vs %.1f for the kept ones -- accumulation bias)",
+            len(dropped), wide.shape[1], 100 * min_density,
+            wide[dropped].stack().mean(), wide[keep].stack().mean(),
+        )
+    wide = wide[keep]
     codes = list(wide.columns)
-    logger.info("gauges: %d stations, %d days, %.1f%% of station-days present",
+    if len(codes) < 20:
+        raise SystemExit(
+            f"only {len(codes)} gauges pass the {min_density:.0%} density filter; "
+            "lower --min-gauge-density, but expect a wet bias"
+        )
+    logger.info("gauges: %d usable stations, %d days, %.1f%% of station-days present",
                 len(codes), len(wide), 100 * wide.notna().mean().mean())
     return wide, inv.loc[codes, "lon"].to_numpy(float), inv.loc[codes, "lat"].to_numpy(float)
 
@@ -99,6 +134,110 @@ def idw_precip(wide: pd.DataFrame, src_lon, src_lat, dst_lon, dst_lat,
                        "time interpolation", orphan, max_distance_km)
     df = pd.DataFrame(out, index=wide.index)
     return df.interpolate(limit_direction="both").fillna(0.0)
+
+
+
+# ---------------------------------------------------------------------------
+# gauge-CHIRPS merge
+# ---------------------------------------------------------------------------
+
+def load_chirps_at_points(chirps_dir: Path, lon, lat, start, end) -> pd.DataFrame:
+    """Daily CHIRPS sampled at arbitrary points (date x point), NaN outside data."""
+    import xarray as xr
+
+    frames = []
+    for f in sorted(Path(chirps_dir).glob("chirps_basin_*.nc")):
+        year = int(f.stem.split("_")[-1])
+        if not (pd.Timestamp(start).year <= year <= pd.Timestamp(end).year):
+            continue
+        ds = xr.open_dataset(f)
+        sel = ds.precip.sel(
+            longitude=xr.DataArray(np.asarray(lon), dims="pt"),
+            latitude=xr.DataArray(np.asarray(lat), dims="pt"),
+            method="nearest",
+        )
+        frames.append(pd.DataFrame(np.asarray(sel.transpose("time", "pt")),
+                                   index=pd.to_datetime(ds.time.values)))
+        ds.close()
+    out = pd.concat(frames).sort_index()
+    return out.loc[(out.index >= pd.Timestamp(start)) & (out.index <= pd.Timestamp(end))]
+
+
+def merge_gauge_chirps(wide: pd.DataFrame, glon, glat, dst_lon, dst_lat,
+                       chirps_dir: Path, start, end,
+                       ratio_bounds=(0.25, 4.0)) -> pd.DataFrame:
+    """Bias-correct CHIRPS with the gauges (conditional-merging style).
+
+    CHIRPS supplies the spatial pattern -- it has no gaps and resolves the
+    orography that valley gauges cannot -- while the gauges supply local truth.
+    Per calendar month and gauge, the ratio (gauge total / CHIRPS total over the
+    gauge's REPORTING days only) says how far CHIRPS is off there; the log-ratio
+    is IDW-interpolated to catchments and applied multiplicatively.
+
+    Ratios are clipped to ``ratio_bounds``: a gauge that disagrees with CHIRPS by
+    more than 4x in a month is more likely a bad record than a real bias, and one
+    such station would otherwise imprint a bullseye on every month it reports.
+
+    Compared with plain IDW of the gauges this fixes the two known failures:
+    the ~15%% wet bias (valley gauges smeared over dry highlands) and the 68,711
+    catchment-days with no gauge within range.
+    """
+    from mgbsed.preprocess.forcing import idw_weights
+
+    ch_g = load_chirps_at_points(chirps_dir, glon, glat, start, end)
+    ch_g.columns = wide.columns[: ch_g.shape[1]] if False else ch_g.columns
+    ch_c = load_chirps_at_points(chirps_dir, dst_lon, dst_lat, start, end)
+
+    common = wide.index.intersection(ch_g.index)
+    wide = wide.loc[common]
+    ch_g = ch_g.loc[common]
+    ch_c = ch_c.loc[common]
+
+    # monthly log-ratio per gauge, over days the gauge actually reported
+    per = common.to_period("M")
+    gv, cv = wide.to_numpy(float), ch_g.to_numpy(float)
+    ok = np.isfinite(gv) & np.isfinite(cv)
+    months = per.unique()
+    n_g = gv.shape[1]
+    log_ratio = np.full((len(months), n_g), np.nan)
+    for i, m in enumerate(months):
+        rows = per == m
+        g_sum = np.where(ok[rows], gv[rows], 0).sum(axis=0)
+        c_sum = np.where(ok[rows], cv[rows], 0).sum(axis=0)
+        enough = ok[rows].sum(axis=0) >= 10          # >=10 shared days that month
+        with np.errstate(divide="ignore", invalid="ignore"):
+            r = np.clip(g_sum / np.maximum(c_sum, 1e-9), *ratio_bounds)
+        log_ratio[i] = np.where(enough & (c_sum > 1.0), np.log(r), np.nan)
+
+    # IDW the log-ratio field to catchments, month by month
+    idx, wts = idw_weights(np.asarray(dst_lon), np.asarray(dst_lat),
+                           np.asarray(glon), np.asarray(glat),
+                           max_stations=8, max_distance_km=300.0)
+    picked = log_ratio[:, idx]                      # (n_months, n_cat, k)
+    okr = np.isfinite(picked)
+    w = np.where(okr, wts[None, :, :], 0.0)
+    wsum = w.sum(axis=2)
+    fac_m = np.where(wsum > 0,
+                     np.exp(np.nansum(np.where(okr, picked, 0.0) * w, axis=2)
+                            / np.maximum(wsum, 1e-12)),
+                     1.0)                            # no info -> trust CHIRPS as-is
+
+    month_of_day = np.searchsorted(
+        np.array([m.ordinal for m in months]), per.map(lambda x: x.ordinal))
+    factor_daily = fac_m[month_of_day]              # (n_days, n_cat)
+
+    merged = ch_c.to_numpy(float) * factor_daily
+    out = pd.DataFrame(merged, index=common)
+    # coastal centroids where CHIRPS itself is NaN: fill from neighbours in time
+    out = out.interpolate(limit_direction="both", axis=0)
+    n_nan = int(out.isna().to_numpy().sum())
+    if n_nan:
+        logger.warning("%d merged values still NaN; set to 0", n_nan)
+        out = out.fillna(0.0)
+    logger.info("merge: monthly correction factor median %.2f (IQR %.2f-%.2f)",
+                np.nanmedian(fac_m), np.nanpercentile(fac_m, 25),
+                np.nanpercentile(fac_m, 75))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +350,13 @@ def main() -> None:
                     default="data_Final/05_precipitation/processed/precip_gauges_daily.csv")
     ap.add_argument("--precip-inventory",
                     default="data_Final/05_precipitation/processed/precip_gauges_inventory.csv")
+    ap.add_argument("--chirps-dir", default="data_chirps")
+    ap.add_argument("--min-gauge-density", type=float, default=0.8,
+                    help="drop gauges reporting fewer than this fraction of days; "
+                         "sparse records are multi-day accumulations and bias rain high")
+    ap.add_argument("--precip-method", choices=["merge", "idw"], default="merge",
+                    help="merge = CHIRPS bias-corrected by gauges (preferred); "
+                         "idw = plain gauge interpolation (valley-biased)")
     ap.add_argument("--era5land-basin", default="data_Final/01_climate/era5land_basin")
     ap.add_argument("--era5land-strip", default="data_Final/01_climate/era5land_east_strip")
     ap.add_argument("--out-dir", default="data/processed/forcing")
@@ -242,8 +388,18 @@ def main() -> None:
 
     # -- rainfall --------------------------------------------------------
     wide, glon, glat = load_gauge_precip(Path(args.precip_daily),
-                                         Path(args.precip_inventory), start, end)
-    rain = idw_precip(wide, glon, glat, lon, lat)
+                                         Path(args.precip_inventory), start, end,
+                                         min_density=args.min_gauge_density)
+    if args.precip_method == "merge" and any(Path(args.chirps_dir).glob("chirps_basin_*.nc")):
+        logger.info("rainfall method: gauge-CHIRPS merge")
+        rain = merge_gauge_chirps(wide, glon, glat, lon, lat,
+                                  Path(args.chirps_dir), start, end)
+    else:
+        if args.precip_method == "merge":
+            logger.warning("no CHIRPS files in %s -- falling back to plain IDW",
+                           args.chirps_dir)
+        logger.info("rainfall method: plain gauge IDW")
+        rain = idw_precip(wide, glon, glat, lon, lat)
     rain = rain.reindex(pd.date_range(start, end, freq="D")).fillna(0.0)
     rain.to_parquet(out / "precip_mm_day.parquet")
 

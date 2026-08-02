@@ -30,7 +30,14 @@ import pandas as pd
 logger = logging.getLogger("discharge")
 
 # Specific discharge sanity band, litres per second per km2.
-Q_SPEC_MIN, Q_SPEC_MAX = 1.0, 200.0
+# 1-200 was too permissive at the wide end that matters. Station 0029037080 sits
+# beside Calamar, is mapped to the same 248,389 km2 outlet reach, but measures
+# 512 m3/s -- 2.1 L/s/km2 against a basin norm of 32. It is a side channel or a
+# rating error, not the Magdalena. It passed the old band and then, because the
+# objective weights by sqrt(area), became the second-heaviest gauge in the whole
+# calibration while being unmatchable by construction: it alone pulled the
+# aggregate KGE from about +0.4 to -0.1.
+Q_SPEC_MIN, Q_SPEC_MAX = 5.0, 150.0
 
 
 def load_raw(discharge_dir: str) -> pd.DataFrame:

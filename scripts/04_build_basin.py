@@ -238,9 +238,11 @@ def main() -> None:
                     help="downsample factor for routing (1 = native 90 m)")
     ap.add_argument("--target-area-km2", type=float, default=None,
                     help="default: basin.min_unit_catchment_area_km2 from config")
-    ap.add_argument("--min-reach-length-cells", type=float, default=5.0,
-                    help="floor on reach length, in cells; protects the routing "
-                         "timestep from single short segmentation artifacts")
+    ap.add_argument("--min-reach-length-cells", type=float, default=11.0,
+                    help="floor on reach length, in cells. 11 cells (~2 km at 184 m) "
+                         "because the GLOBAL routing timestep is set by the single "
+                         "worst reach: a 918 m stub on the deep main stem forced a "
+                         "~26 s step on all 7,929 reaches, tripling every run")
     ap.add_argument("--snap-radius-cells", type=int, default=15,
                     help="search window for snapping stations to the modelled channel; "
                          "the braided Depresion Momposina needs several km")
