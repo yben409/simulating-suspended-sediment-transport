@@ -1,0 +1,72 @@
+note: Canonical data sources after the data_Final audit. Paths are relative to the
+  project root. Anything under data_Final/_superseded/ is deliberately excluded --
+  see the README there.
+basin_domain:
+  lon_min: -77.0
+  lat_min: 1.4
+  lon_max: -72.3
+  lat_max: 11.4
+dem:
+  source: Copernicus COP90 via OpenTopography, corrected domain
+  archive: data_Final/02_dem/raw_cop90_opentopography/rasters_COP90_Correcte_Corrdinatzs.tar.gz
+  member: output_hh.tif
+  resolution_deg: 0.000833
+  note: the processed_cop30 GeoTIFFs are on the OLD domain and are quarantined
+soils:
+  primary: IGAC national field survey
+  minibacia_params: data_Final/04_soils/processed/minibacia_soil_params.csv
+  rasters: data_Final/04_soils/processed/soil_{family,depth,drainage}_igac.tif
+  merged_polygons: data_Final/04_soils/processed/soils_magdalena_merged_4326.gpkg
+  gap_fill: data_Final/04_soils/raw_soilgrids_global/
+  note: IGAC is primary; SoilGrids classes 95% of the basin as Fine against IGAC's
+    38%, so SoilGrids is comparison and gap-fill only
+landcover:
+  source: ESA WorldCover 2021 v200
+  tiles: data/raw/landcover/
+  note: '18 tiles over (-78,1,-71,12), already downloaded. The 30 m landcover_hydro
+    product in data_Final is on the OLD domain -- quarantined. Land cover is 2021
+    but the study runs 2009-2018: the C factor is applied as static across a decade
+    of changing land use. Prefer IDEAM/IGAC CORINE (2010-2012 and 2018 epochs) if
+    obtainable.'
+climate:
+  source: 'ERA5-Land (9 km), 7 variables: tp t2m d2m ssrd u10 v10 sp'
+  basin: data_Final/01_climate/era5land_basin/era5land_basin_*.nc
+  east_strip: data_Final/01_climate/era5land_east_strip/era5land_strip_*.nc
+  years_available: 2009-2017
+  MISSING: 2008 and 2018 -- both domains, all months
+  note: basin covers to -72.9, strip -72.8 to -72.3; adjacent, not overlapping, so
+    they mosaic cleanly at 0.1 deg. The mosaic has not been run yet.
+precipitation:
+  source: IDEAM conventional gauges via DHIME
+  daily: data_Final/05_precipitation/processed/precip_gauges_daily.csv
+  inventory: data_Final/05_precipitation/processed/precip_gauges_inventory.csv
+  stations: 294
+  station_days: 686752
+  period: 2008-2018
+  note: missing values are BLANK, not zero; 20% of records are Preliminar
+discharge:
+  source: IDEAM DHIME
+  raw: data/raw/ideam/discharge/
+  stations: data_Final/06_discharge/processed/stations_discharge_coords.csv
+  gauge_minibacia: data_Final/06_discharge/processed/gauge_minibacia.csv
+  rating_curves: data_Final/06_discharge/processed/rating_curves.csv
+  note: data_Final's raw discharge is byte-identical to data/raw/ideam/discharge/
+sediment:
+  source: IDEAM DHIME, variable CM (mean daily concentration)
+  raw: data/raw/ideam/dhime/
+  stations: data_Final/07_sediment/processed/stations_sediment.csv
+  note: data_Final's sediment is 100% duplicate of data/raw/ideam/dhime/ -- 8 files
+    byte-identical, 8 identical content under different names. data/ is canonical
+    because its filenames carry the year range.
+basin_structure:
+  minibacias: data_Final/08_basin_structure/processed/minibacias.csv
+  raster: data_Final/08_basin_structure/processed/minibacias.tif
+  urh_fractions: data_Final/08_basin_structure/processed/urh_fractions.csv
+  n_minibacias: 8672
+  area_km2: 257097
+  n_urh: 24
+  note: '257,097 km2 is 99.9% of the published 257,438 km2 -- better than the 234,407
+    km2 (91%) from build_basin on COP90 at 270 m. BUT this table carries only id/area_km2/downstream:
+    no reach length, slope, bed elevation, width, depth or floodplain curves, all
+    of which the local-inertial router requires. Those must still be derived from
+    the DEM.'

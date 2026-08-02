@@ -1,8 +1,18 @@
-# --- Data (8+ GB, regenerate with scripts/) ---
+# --- Data (15+ GB, regenerate with scripts/) ---
 data/raw/
 data/interim/
 data/processed/
 !data/**/.gitkeep
+
+# 7.1 GB curated dataset -- keep only the docs that describe its layout
+data_Final/*
+!data_Final/README.md
+!data_Final/MANIFEST.csv
+!data_Final/00_docs/
+
+# 33 MB of raw IDEAM DHIME exports
+"data precip"/
+data?precip/
 
 # --- Large model binaries (75 MB of .joblib) ---
 outputs/models/

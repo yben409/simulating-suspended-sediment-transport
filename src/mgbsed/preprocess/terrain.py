@@ -556,6 +556,9 @@ def snap_stations_to_reaches(
     search_radius_cells: int = 5,
     stream_threshold_cells: int = 500,
     tie_tolerance_cells: float = 1.5,
+    trunk_radius_cells: float = 3.0,
+    expected_area_km2: dict[str, float] | None = None,
+    cell_area_km2: float | None = None,
 ) -> dict[str, int]:
     """Map each gauge to the unit catchment whose reach it sits on.
 
@@ -563,17 +566,16 @@ def snap_stations_to_reaches(
     routinely 1-3 cells from the modelled channel, and a hillslope cell would
     compare a 250,000 km2 gauge against a 100 km2 headwater.
 
-    Strategy: among cells that are actually channels (accumulation above
-    ``stream_threshold_cells``), take the NEAREST; then, among cells within
-    ``tie_tolerance_cells`` of that distance, take the highest accumulation. The
-    tie-break still absorbs small coordinate errors on a wide river, where the
-    channel spans several cells.
+    Strategy, in order of preference:
 
-    Taking the highest accumulation over the whole window -- the previous
-    behaviour -- is wrong for tributary gauges. Any trunk stream inside the
-    search radius outranks the tributary the station is actually on, silently.
-    That put Paila La on the Rio Tapias (a few hundred km2) onto the Cauca 4 km
-    away, reporting 12,727 km2 against Irra's 13,093 km2.
+    1. If ``expected_area_km2`` gives a value for the station, take the channel
+       cell whose accumulated area best matches it. This is the only rule that
+       works where the gauge is far from the modelled channel -- the Magdalena at
+       Barrancabermeja meanders enough that D8 puts the channel 4.5 km from the
+       catalogue coordinate, and no distance-based rule can prefer it over a
+       creek 2 cells away without also breaking tributary gauges.
+    2. Otherwise, within ``trunk_radius_cells`` take the LARGEST channel.
+    3. Otherwise widen to ``search_radius_cells`` and take the NEAREST.
 
     Returns ``{station_code: catchment_index}``; codes that fall outside the
     basin are omitted (and logged).
@@ -613,9 +615,44 @@ def snap_stations_to_reaches(
             )
             channels = in_basin
 
-        d_min = float(dist[channels].min())
-        near = channels & (dist <= d_min + tie_tolerance_cells)
-        masked = np.where(near, window_acc, -1)
+        # Two stages, in this order:
+        #
+        #  1. Within a TIGHT radius, take the LARGEST channel. A gauge on a trunk
+        #     sits within a cell or two of it, and inside that radius no other
+        #     river is reachable, so "largest" cannot cross watercourses.
+        #  2. Only if no channel is that close, widen out and take the NEAREST.
+        #
+        # Neither rule alone works. Largest-in-a-wide-window put Paila La (Rio
+        # Tapias, ~180 km2) onto the Cauca 4 km away. Nearest-anywhere put
+        # Barrancabermeja on a 4,081 km2 tributary instead of the 156,000 km2
+        # Magdalena two cells away -- at 184 m the 500-cell stream threshold is
+        # only 17 km2, so small tributaries qualify as channels and win on
+        # distance. Trunk-first-then-nearest resolves both.
+        want = (expected_area_km2 or {}).get(code)
+        if want and cell_area_km2:
+            # Match on log area: the candidates span orders of magnitude, so an
+            # absolute difference would be dominated by the largest one.
+            area_km2 = np.where(channels, window_acc * cell_area_km2, np.nan)
+            score = np.abs(np.log(np.maximum(area_km2, 1e-9) / want))
+            score = np.where(channels, score, np.inf)
+            k = np.unravel_index(np.argmin(score), score.shape)
+            cid = int(window_cid[k])
+            out[code] = cid
+            logger.info(
+                "station %s -> catchment %d by expected area (%.0f km2 wanted, "
+                "%.0f km2 found, %.1f cells away)",
+                code, cid, want, float(area_km2[k]),
+                float(np.hypot(r0 + k[0] - row, c0 + k[1] - col)),
+            )
+            continue
+
+        tight = channels & (dist <= trunk_radius_cells)
+        if tight.any():
+            masked = np.where(tight, window_acc, -1)
+        else:
+            d_min = float(dist[channels].min())
+            near = channels & (dist <= d_min + tie_tolerance_cells)
+            masked = np.where(near, window_acc, -1)
         k = np.unravel_index(np.argmax(masked), masked.shape)
         cid = int(window_cid[k])
         out[code] = cid

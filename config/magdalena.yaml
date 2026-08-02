@@ -117,7 +117,15 @@ stations:
   # Puente Santander replaces Purificacion 1: the latter sits on the Chenche, a
   # tributary, not on the Magdalena main stem. Verified: corriente = MAGDALENA.
   - { code: "0021097070", name: "Puente Santander", river: magdalena, role: calibration, has_ssc: true,  lon: -75.3085, lat: 2.9426 }
-  - { code: "0023157030", name: "Barrancabermeja",  river: magdalena, role: validation,  has_ssc: false, lon: -73.8760, lat: 7.0602 }
+  # expected_area_km2 disambiguates the snap where the gauge is far from the
+  # modelled channel. Barrancabermeja sits 4.5 km from the D8 Magdalena -- the
+  # river meanders more widely than a 184 m grid resolves -- so every
+  # distance-based rule prefers a 4,081 km2 creek 2 cells away. The value is not
+  # a guess: it is the accumulation the DEM itself reports on the main stem at
+  # that point (85,152 km2), and it is bracketed by Puerto Berrio (73,290) and
+  # El Banco (155,950), which the main-stem ordering requires.
+  - { code: "0023157030", name: "Barrancabermeja",  river: magdalena, role: validation,  has_ssc: false, lon: -73.8760, lat: 7.0602,
+      expected_area_km2: 85000 }
   - { code: "0023097030", name: "Puerto Berrio",    river: magdalena, role: calibration, has_ssc: true,  lon: -74.4012, lat: 6.4851 }
   - { code: "0025027020", name: "El Banco",         river: magdalena, role: calibration, has_ssc: true,  lon: -73.9694, lat: 8.9925 }
   # Magangue is EXCLUDED, not merely unused. Its catalogue `corriente` is
@@ -166,7 +174,10 @@ stations:
   - { code: "0024037360", name: "El Jordan",        river: chicamocha,   role: calibration, has_ssc: true, lon: -73.0967, lat: 6.7497 }
   # --- Cauca system (Caldas) ---
   - { code: "0026167070", name: "Irra",             river: cauca,        role: calibration, has_ssc: true, lon: -75.6642, lat: 5.2683 }
-  - { code: "0026147140", name: "Puente Negro",     river: risaralda,    role: calibration, has_ssc: true, lon: -75.8589, lat: 4.9879 }
+  # Same treatment: the Risaralda channel is 1.0 km away and carries 813 km2,
+  # while the coordinate itself lands on a 19 km2 headwater rivulet.
+  - { code: "0026147140", name: "Puente Negro",     river: risaralda,    role: calibration, has_ssc: true, lon: -75.8589, lat: 4.9879,
+      expected_area_km2: 800 }
   - { code: "0026167060", name: "Paila La",         river: tapias,       role: calibration, has_ssc: true, lon: -75.6447, lat: 5.2321 }
 
 # -----------------------------------------------------------------------------

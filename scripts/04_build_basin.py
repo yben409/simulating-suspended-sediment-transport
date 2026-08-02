@@ -399,6 +399,9 @@ def main() -> None:
         station_lonlat, catchment_id, r["flow_acc"], transform,
         search_radius_cells=args.snap_radius_cells,
         stream_threshold_cells=args.stream_threshold_cells,
+        expected_area_km2={s["code"]: float(s["expected_area_km2"])
+                           for s in usable_stations if s.get("expected_area_km2")},
+        cell_area_km2=cell_area_m2 / 1e6,
     )
     for code, reach in station_reach.items():
         name = next(s["name"] for s in usable_stations if s["code"] == code)
