@@ -7,6 +7,10 @@
 data/
 data_Final/
 data_chirps/
+# Note the SPACE: this directory is literally named "data precip", so the
+# pattern "data/" does not match it. 33 MB of raw DHIME CSVs reached a commit
+# before this line existed.
+data precip/
 
 .venv/
 __pycache__/
@@ -31,3 +35,6 @@ data/**/*.tif
 # 50 MB warning threshold, and reproducible with scripts/03_train_rs_model.py.
 # Not needed for the Stage 1 comparison.
 outputs/models/*.joblib
+
+# Local editor / agent settings -- machine-specific, not project state.
+.claude/settings.local.json
