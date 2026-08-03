@@ -1,44 +1,33 @@
-# --- Data (15+ GB, regenerate with scripts/) ---
-data/raw/
-data/interim/
-data/processed/
-!data/**/.gitkeep
+# ---------------------------------------------------------------------------
+# Data is far too large for git: 15 GB in data/, 7.5 GB in data_Final/.
+# Collaborators obtain it from the shared drive; config/data_sources.yaml
+# declares the canonical path for each dataset, and
+# scripts/14_integrate_data_final.py reproduces the audit and quarantine.
+# ---------------------------------------------------------------------------
+data/
+data_Final/
+data_chirps/
 
-# 7.1 GB curated dataset -- keep only the docs that describe its layout
-data_Final/*
-!data_Final/README.md
-!data_Final/MANIFEST.csv
-!data_Final/00_docs/
-
-# 33 MB of raw IDEAM DHIME exports
-"data precip"/
-data?precip/
-
-# --- Large model binaries (75 MB of .joblib) ---
-outputs/models/
-outputs/runs/
-
-# --- Python ---
 .venv/
-venv/
-env/
 __pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.ipynb_checkpoints/
-
-# --- Environment / secrets ---
-.env
-.env.*
-*.pem
-
-# --- Editor / OS ---
+*.pyc
 .DS_Store
-.claude/settings.local.json
-.vscode/
-.idea/
+*.zip
+*.tar.gz
+
+# Large intermediate model products. These are reproducible from the scripts,
+# and the hydrology cache alone is 764 MB. Scoped to the data directories only
+# so that nothing under outputs/ is caught -- the calibration results are the
+# point of this repository and must be committed.
+data/**/*.pkl
+data/**/*.parquet
+data/**/*.nc
+data/**/*.tif
+
+# Logs
+*.log
+
+# Trained satellite-retrieval models: 75 MB across four files, above GitHub's
+# 50 MB warning threshold, and reproducible with scripts/03_train_rs_model.py.
+# Not needed for the Stage 1 comparison.
+outputs/models/*.joblib

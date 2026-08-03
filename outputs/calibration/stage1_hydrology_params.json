@@ -1,15 +1,15 @@
 {
   "multipliers": {
-    "wm_mult": 1.0,
-    "b_mult": 1.0,
-    "kbas_mult": 1.0,
-    "kint_mult": 1.0
+    "wm_mult": 1.0419334532095188,
+    "b_mult": 0.7867948846826227,
+    "kbas_mult": 0.4638904558079048,
+    "kint_mult": 0.20598552185041888
   },
-  "score_kge_log": -0.09558035774420841,
+  "score_kge_log": 0.32933947922532514,
   "window": [
     "2013-01-01",
     "2014-12-31"
   ],
-  "n_gauges": 91,
+  "n_gauges": 90,
   "note": "area-sqrt-weighted mean KGE on log discharge; fitted on a short window because each trial is a full hydrodynamic run"
 }

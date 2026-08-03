@@ -1,0 +1,16 @@
+{
+  "multipliers": {
+    "wm_mult": 1.083508139472305,
+    "b_mult": 2.006688814807051,
+    "kbas_mult": 0.5377665981006763,
+    "kint_mult": 0.2992777564701228
+  },
+  "score_kge_log": 0.37235713475898685,
+  "routing": "linear_reservoir (NOT hydrodynamic) -- confirm with script 18",
+  "window": [
+    "2013-01-01",
+    "2014-12-31"
+  ],
+  "n_gauges": 90,
+  "note": "area-sqrt-weighted mean KGE on log discharge; fitted on a short window because each trial is a full hydrodynamic run"
+}

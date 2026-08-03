@@ -73,6 +73,16 @@ def kge(obs, sim, decompose: bool = False):
     return (value, r, alpha, beta) if decompose else value
 
 
+def _safe_log(x, eps):
+    """log of a clipped array -- routing can emit tiny negative discharges.
+
+    Clipping rather than propagating NaN: a transient -1e-9 m3/s in the
+    local-inertial solver is numerical noise, not a physical value, and letting it
+    become NaN would silently drop that day from every metric.
+    """
+    return np.log(np.maximum(np.asarray(x, dtype=float), 0.0) + eps)
+
+
 def kge_log(obs, sim, epsilon: float | None = None) -> float:
     """KGE on log-transformed series -- weights low flows / low concentrations.
 
@@ -83,7 +93,7 @@ def kge_log(obs, sim, epsilon: float | None = None) -> float:
     if o.size < MIN_PAIRS:
         return np.nan
     eps = epsilon if epsilon is not None else max(0.01 * float(np.mean(o)), 1e-6)
-    return kge(np.log(o + eps), np.log(s + eps))
+    return kge(_safe_log(o, eps), _safe_log(s, eps))
 
 
 def nse(obs, sim) -> float:
@@ -102,7 +112,7 @@ def log_nse(obs, sim, epsilon: float | None = None) -> float:
     if o.size < MIN_PAIRS:
         return np.nan
     eps = epsilon if epsilon is not None else max(0.01 * float(np.mean(o)), 1e-6)
-    return nse(np.log(o + eps), np.log(s + eps))
+    return nse(_safe_log(o, eps), _safe_log(s, eps))
 
 
 def pbias(obs, sim) -> float:

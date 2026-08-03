@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//private/tmp/**)",
+      "Bash(awk '{print $3\"%cpu\",$10}')",
+      "Bash(python3 -)",
+      "Bash(PYTHONPATH=src nohup .venv/bin/python scripts/04_build_basin.py --resample 3)",
+      "Bash(pkill -9 -f \"06_calibrate\")",
+      "Bash(PYTHONPATH=src .venv/bin/python -c ' *)",
+      "Bash(rm -rf /tmp/caltest)",
+      "Bash(PYTHONPATH=src .venv/bin/python scripts/18_calibrate_hydrology.py --years 2013-01-01 2013-02-28 --warmup-days 30 --n-samples 3 --out-dir /tmp/caltest)",
+      "Bash(grep -vE \"RuntimeWarning|return |^\\\\s*$\")"
+    ]
+  }
+}

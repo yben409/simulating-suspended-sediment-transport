@@ -332,3 +332,103 @@ def muskingum_cunge_step(
     c1 = (dt_s + 2.0 * k * x) / denom
     c2 = (2.0 * k * (1.0 - x) - dt_s) / denom
     return np.maximum(c0 * inflow + c1 * inflow_prev + c2 * outflow_prev, 0.0)
+
+
+class LinearReservoirRouter:
+    """Muskingum-style linear-reservoir cascade -- the cheap alternative to
+    :class:`LocalInertialRouter`.
+
+    Each reach is one linear store, ``S = K Q``, solved analytically over the
+    step:
+
+        Q_out(t+dt) = Q_out(t) e^(-dt/K) + I (1 - e^(-dt/K))
+
+    ``K = length / celerity`` with celerity from Manning at bankfull, times
+    ``k_mult``. Reaches are marched headwater-to-outlet in topological order, so
+    an inflow propagates the whole network within a single daily step.
+
+    Why this exists
+    ---------------
+    It is unconditionally stable, so there is no Courant condition and no
+    sub-stepping: one evaluation per reach per day against ~920 for the
+    local-inertial solver. That is the difference between 25 minutes and well
+    under a minute per simulated year, which makes wide parameter searches
+    affordable. MGB-IPH itself offers Muskingum-Cunge as its non-hydrodynamic
+    routing option, so this is a documented simplification rather than an
+    invention.
+
+    What it gives up
+    ----------------
+    Everything that depends on water-surface slope: backwater, floodplain
+    storage and attenuation, and any flow reversal. Expect it to under-attenuate
+    flood peaks and to do worst exactly where the hydrodynamic solver earns its
+    cost -- the low-gradient lower Magdalena and the Depresion Momposina. Use it
+    to explore parameter space; confirm the chosen parameters with the
+    hydrodynamic router before reporting them.
+
+    Depth is inferred from discharge by inverting Manning rather than tracked as
+    a state, so ``depth_mean`` here is a diagnostic, not a solved variable. The
+    sediment module reads it for flooded area, which is another reason not to
+    take floodplain deposition from a run made with this router.
+    """
+
+    def __init__(self, network, k_mult: float = 1.0, min_celerity_ms: float = 0.15,
+                 max_celerity_ms: float = 5.0) -> None:
+        self.net = network
+        n = network.n
+        self._order = np.asarray(network.order, dtype=np.int64)
+        self._down = np.asarray(network.downstream, dtype=np.int64)
+
+        # Bankfull Manning celerity, c = (1/n) R^(2/3) sqrt(S), then c_wave ~ 5/3 c
+        h = np.maximum(network.depth_m, 0.05)
+        w = np.maximum(network.width_m, 1.0)
+        r_h = (w * h) / (w + 2.0 * h)
+        slope = np.maximum(network.slope, 1e-5)
+        v = (1.0 / np.maximum(network.manning, 1e-3)) * r_h ** (2.0 / 3.0) * np.sqrt(slope)
+        celerity = np.clip((5.0 / 3.0) * v, min_celerity_ms, max_celerity_ms)
+
+        self.k_s = np.maximum(network.length_m / celerity, 60.0) * float(k_mult)
+        self._w = w
+        self._slope = slope
+        self._n_reaches = n
+
+    def _depth_from_q(self, q: np.ndarray) -> np.ndarray:
+        """Invert Manning for a wide rectangular channel: h = (q n / (w sqrt S))^(3/5)."""
+        q = np.maximum(q, 0.0)
+        return ((q * np.maximum(self.net.manning, 1e-3))
+                / (self._w * np.sqrt(self._slope))) ** 0.6
+
+    def advance(self, state: RoutingState, lateral_inflow_m3s: np.ndarray,
+                dt_total_s: float, dt_target_s: float) -> dict[str, np.ndarray]:
+        """Route one hydrological step. ``dt_target_s`` is ignored -- no sub-stepping."""
+        dt = float(dt_total_s)
+        q_prev = np.asarray(state.discharge_m3s, dtype=float)
+        lat = np.asarray(lateral_inflow_m3s, dtype=float)
+
+        decay = np.exp(-dt / self.k_s)
+        q_out = np.zeros(self._n_reaches, dtype=float)
+        inflow = lat.copy()
+
+        # Headwater to outlet: a reach's upstream inflow is already final when
+        # reached, so one pass routes the whole network.
+        for i in self._order:
+            q_out[i] = q_prev[i] * decay[i] + inflow[i] * (1.0 - decay[i])
+            d = self._down[i]
+            if d >= 0:
+                inflow[d] += q_out[i]
+
+        depth = self._depth_from_q(q_out)
+        state.discharge_m3s = q_out
+        state.depth_m = depth
+        # Storage implied by the linear reservoir, so the sediment module still
+        # receives a volume consistent with the discharge it is given.
+        state.volume_m3 = self.k_s * q_out
+
+        return {
+            "q_mean": q_out,
+            "q_max": q_out,
+            "depth_mean": depth,
+            "depth_max": depth,
+            "volume_end": state.volume_m3.copy(),
+            "n_substeps": np.asarray([1], dtype=np.int64),
+        }

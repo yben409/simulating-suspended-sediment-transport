@@ -1,0 +1,26 @@
+{
+  "stage1_hydrology": {
+    "wm_mult": 1.0419334532095188,
+    "b_mult": 0.7867948846826227,
+    "kbas_mult": 0.4638904558079048,
+    "kint_mult": 0.20598552185041888
+  },
+  "stage2_musle": {
+    "alpha": 96.58548959666564,
+    "beta": 0.3493190336411669,
+    "alpha_tc": 0.34930405763655487,
+    "c_mult": 0.05779232694874972
+  },
+  "stage2_median_kge_log": 0.05902198016897042,
+  "stage3_trigger_rules": [],
+  "final_median_kge_log": 0.05902198016897042,
+  "window": [
+    "2013-01-01",
+    "2014-12-31"
+  ],
+  "n_stations": 13,
+  "notes": {
+    "alpha_c_collinearity": "MUSLE is linear in both alpha and the C multiplier; only their product is identifiable from these data.",
+    "held_out": "2011 (La Nina) and 2015-2017 (El Nino) were not used."
+  }
+}

@@ -23,13 +23,24 @@ then applied to the full period once.
 
 Objective
 ---------
-Mean KGE over gauges, computed on log-discharge and weighted by drainage area.
+MEDIAN KGE over gauges, on log-discharge.
 
-Log space because discharge spans four orders of magnitude across these 118
-gauges; a linear objective would be decided almost entirely by Calamar. Area
-weighting because a gauge draining 250,000 km2 constrains the basin-scale water
-balance far more than one draining 500 km2, but the log transform alone would
-give them equal say.
+Log space because discharge spans four orders of magnitude; a linear objective
+would be decided almost entirely by Calamar.
+
+The median, not an area-weighted mean, because the weighted version demonstrably
+optimised the wrong thing. Over 16 trials it ranked them almost exactly opposite
+to the median: the trial fitting the typical gauge best (median +0.323) scored
+worst on the weighted objective (-2.548), while the best weighted trial (+0.019)
+had a median of -0.054. KGE is unbounded below, so a handful of very large gauges
+that the model cannot match -- lower-basin stations in the braided Depresion
+Momposina, which a single-thread D8 network cannot represent regardless of
+parameters -- pulled the weighted mean around while 89 well-fitted gauges had no
+say. Those trials also wanted kbas 2-4.5 (fast groundwater drainage) against
+0.2-1.0 for everything else, so following the weighted score would have degraded
+the whole network to chase reaches that are structurally unfittable.
+
+The weighted mean is still reported alongside, as a diagnostic.
 """
 from __future__ import annotations
 
@@ -45,17 +56,22 @@ import pandas as pd
 
 logger = logging.getLogger("stage1")
 
+# Narrowed from the first 16-trial random sweep over wm/b (0.5-2.0) and
+# kbas/kint (0.2-5.0). Every trial with a median above +0.27 had kbas < 1.0 and
+# kint < 0.6; the fast-drainage corner only ever helped the unfittable
+# lower-basin gauges. Searching the whole original box again would spend most
+# trials in a region already shown to be worse.
 BOUNDS = {
-    "wm_mult": (0.5, 2.0),
-    "b_mult": (0.5, 2.0),
-    "kbas_mult": (0.2, 5.0),
-    "kint_mult": (0.2, 5.0),
+    "wm_mult": (0.8, 1.8),
+    "b_mult": (0.5, 1.7),
+    "kbas_mult": (0.20, 1.20),
+    "kint_mult": (0.15, 0.80),
 }
 
 
 def score_discharge(result, obs: pd.DataFrame, station_reach: dict[str, int],
                     area_km2: dict[str, float]) -> tuple[float, pd.DataFrame]:
-    from mgbsed.calibration.metrics import evaluate
+    from mgbsed.calibration.metrics import evaluate, kge
 
     sim_time = pd.DatetimeIndex(result.time)
     rows, scores, weights = [], [], []
@@ -75,8 +91,14 @@ def score_discharge(result, obs: pd.DataFrame, station_reach: dict[str, int],
 
         eps = max(np.median(o) * 1e-3, 1e-6)
         m = evaluate(o, s)
-        kge_log = evaluate(np.log(o + eps), np.log(np.maximum(s, 0) + eps))["kge"]
+        lo, ls = np.log(o + eps), np.log(np.maximum(s, 0) + eps)
+        kge_log = evaluate(lo, ls)["kge"]
+        # Decompose so the failure mode is visible per station rather than hidden
+        # in one number: r is timing, beta is volume, gamma is flashiness. Each
+        # points at a different fix -- rainfall timing, water balance, or storage.
+        _, r_c, beta_c, gamma_c = kge(lo, ls, decompose=True)
         m.update(station=code, n=int(keep.sum()), kge_log=kge_log,
+                 kge_r=float(r_c), kge_beta=float(beta_c), kge_gamma=float(gamma_c),
                  obs_mean=float(o.mean()), sim_mean=float(s.mean()),
                  area_km2=area_km2.get(code, np.nan))
         rows.append(m)
@@ -128,10 +150,11 @@ def main() -> None:
     start = pd.Timestamp(args.years[0]) - pd.Timedelta(days=args.warmup_days)
     end = pd.Timestamp(args.years[1])
     sel = (rain.index >= start) & (rain.index <= end)
-    if sel.sum() < 400:
+    if sel.sum() < 120:
         raise SystemExit(
             f"only {sel.sum()} forcing days in {start.date()}..{end.date()} -- "
-            "build the forcing for this window first"
+            "build the forcing for this window first (120 days is the floor: below "
+            "that a trial cannot see a full wet-dry cycle and the score is noise)"
         )
     rain, etp = rain.loc[sel], etp.loc[sel]
     collect_from = pd.Timestamp(args.years[0])
@@ -156,27 +179,52 @@ def main() -> None:
     logger.info("stage 1: %d trials, each a full run (no cache -- these parameters "
                 "change the water state)", args.n_samples)
     for i in range(args.n_samples):
+        # Two phases. Pure random search wastes most of a small budget: with 4
+        # parameters, 16 draws sample each axis only twice. So spend the first
+        # ~60% exploring, then shrink around the leader and refine -- the same
+        # idea as DDS, and much better than 16 independent guesses.
+        n_explore = max(3, int(0.6 * args.n_samples))
         if i == 0:
-            mult = dict.fromkeys(BOUNDS, 1.0)          # defaults first, as a baseline
-        else:
+            mult = dict.fromkeys(BOUNDS, 1.0)          # defaults, as a baseline
+        elif i == 1:
+            # Best of the first 16-trial sweep (median +0.323): re-run as an
+            # anchor so this search is comparable with what came before.
+            mult = {"wm_mult": 1.29, "b_mult": 0.61, "kbas_mult": 0.38,
+                    "kint_mult": 0.20}
+        elif i < n_explore:
             # log-uniform: these are multipliers, so 0.5 and 2.0 are equally far
             # from 1.0 and should be sampled equally often.
             mult = {k: float(np.exp(rng.uniform(np.log(lo), np.log(hi))))
                     for k, (lo, hi) in BOUNDS.items()}
+        else:
+            # Refine: perturb the leader by a shrinking log-space step.
+            frac = (i - n_explore + 1) / max(args.n_samples - n_explore, 1)
+            sigma = 0.30 * (1.0 - 0.7 * frac)
+            mult = {}
+            for k, (lo, hi) in BOUNDS.items():
+                v = best[k] * float(np.exp(rng.normal(0.0, sigma)))
+                mult[k] = float(np.clip(v, lo, hi))
 
         t0 = time.time()
         trial = model.with_parameters(hru_params=hp0.scaled(**mult))
         res = trial.run(forcing, collect_from=collect_from, check_mass_balance=False)
-        s, table = score_discharge(res, obs, station_reach, area_km2)
-        history.append({**mult, "score": s, "seconds": time.time() - t0})
+        weighted, table = score_discharge(res, obs, station_reach, area_km2)
+        s = table.attrs.get("median_kge_log", -np.inf) if len(table) else -np.inf
+        history.append({**mult, "score": s, "weighted": weighted,
+                        "n_gauges": len(table), "seconds": time.time() - t0})
 
         tag = "  (defaults)" if i == 0 else ""
-        med = table.attrs.get("median_kge_log", float("nan")) if len(table) else float("nan")
-        logger.info("[%2d/%d] KGE_log %+.3f (median %+.3f, %d gauges)  "
-                    "wm %.2f b %.2f kbas %.2f kint %.2f  %.0fs%s",
-                    i + 1, args.n_samples, s, med, len(table), mult["wm_mult"],
+        star = "  <-- best" if s > best["score"] else ""
+        logger.info("[%2d/%d] median %+.3f (weighted %+.3f, %d gauges)  "
+                    "wm %.2f b %.2f kbas %.2f kint %.2f  %.0fs%s%s",
+                    i + 1, args.n_samples, s, weighted, len(table), mult["wm_mult"],
                     mult["b_mult"], mult["kbas_mult"], mult["kint_mult"],
-                    time.time() - t0, tag)
+                    time.time() - t0, tag, star)
+        # Write incrementally: a 10-hour search must not lose everything to a
+        # Ctrl-C, which is exactly what happened to the first attempt.
+        Path(args.out_dir).mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(history).to_csv(
+            Path(args.out_dir) / "stage1_search_history.csv", index=False)
         if s > best["score"]:
             best = {"score": s, **mult, "table": table}
 
@@ -194,11 +242,21 @@ def main() -> None:
                   "window because each trial is a full hydrodynamic run")},
         indent=2))
 
-    logger.info("best KGE_log %+.3f with %s", best["score"], params)
+    logger.info("best median KGE_log %+.3f with %s", best["score"], params)
     t = best["table"].sort_values("area_km2", ascending=False)
     print()
-    print(t[["station", "area_km2", "obs_mean", "sim_mean", "kge_log", "n"]]
-          .head(15).to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
+    print(t[["station", "area_km2", "obs_mean", "sim_mean", "kge_log",
+             "kge_r", "kge_beta", "kge_gamma", "n"]]
+          .head(18).to_string(index=False, float_format=lambda v: f"{v:,.2f}"))
+    print()
+    # Which KGE component is limiting, basin-wide. r near 1 with beta off means a
+    # water-balance problem; r low means timing; gamma off means storage.
+    print("KGE components across %d gauges (1.0 is perfect for each):" % len(t))
+    for c, what in [("kge_r", "correlation (timing)"),
+                    ("kge_beta", "beta (volume bias)"),
+                    ("kge_gamma", "gamma (variability)")]:
+        print(f"   {what:24} median {t[c].median():5.2f}   "
+              f"IQR {t[c].quantile(.25):5.2f}-{t[c].quantile(.75):5.2f}")
     print()
     logger.info("apply these in stage 2 via hp.scaled(**multipliers), and REBUILD "
                 "the hydrology cache -- it is invalid for new hydrology parameters")
